@@ -9,11 +9,12 @@ import socket
 import subprocess
 import time
 
-from .media import GUEST_TOOLS_ISO, GUEST_TOOLS_SHA256, sha256
+from .media import GUEST_TOOLS_ISO, GUEST_TOOLS_SHA256, TEMPLATE_ROOT, sha256
 from .state import InstallState
 
 
 PREFIX = Path("/opt/neptune")
+GRAPHICS_ISO = PREFIX / "graphics.iso"
 QEMU = PREFIX / "bin/qemu-system-x86_64"
 QEMU_IMG = PREFIX / "bin/qemu-img"
 OVMF_CODE = Path("/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd")
@@ -135,6 +136,31 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
         process.wait()
 
 
+def read_seed_file(seed: Path, name: str) -> bytes | None:
+    result = subprocess.run(["mtype", "-i", str(seed), f"::/{name}"], capture_output=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def validate_seed(seed: Path) -> None:
+    # A seed prepared by an older image can report success without installing
+    # the bundled graphics drivers. A reused seed may contain old markers.
+    if read_seed_file(seed, "setup.ps1") != (TEMPLATE_ROOT / "setup.ps1").read_bytes():
+        raise ValueError("stale unattended setup script. Run prepare again with this image.")
+    if any(read_seed_file(seed, name) is not None for name in ("complete.txt", "failed.txt")):
+        raise ValueError("used unattended media. Run prepare again with this image.")
+
+
+def installation_result(seed: Path) -> str:
+    failure = read_seed_file(seed, "failed.txt")
+    if failure is not None:
+        message = failure.decode("utf-8-sig", errors="replace").strip()
+        raise RuntimeError(f"Windows guest setup failed: {message}")
+    marker = read_seed_file(seed, "complete.txt")
+    if not marker or not marker.startswith(b"Completed: "):
+        raise RuntimeError("Windows powered off without the guest completion marker")
+    return marker.decode().strip()
+
+
 def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
     state = InstallState.load(state_file)
     if state.phase not in {"media-ready", "install-failed"}:
@@ -152,6 +178,10 @@ def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
             f"missing or invalid {GUEST_TOOLS_ISO}. Run prepare again with this image."
         )
 
+    if not GRAPHICS_ISO.is_file():
+        raise ValueError("missing guest graphics disc. Rebuild the container image.")
+    validate_seed(seed)
+
     paths = prepare_vm_files(state_root)
     state.phase = "installing"
     state.detail = "Windows Setup is running"
@@ -166,6 +196,8 @@ def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
             "-device", "ide-cd,bus=ide.0,drive=windows-media,bootindex=1",
             "-drive", f"if=none,id=guest-tools,format=raw,readonly=on,file={guest_tools}",
             "-device", "ide-cd,bus=ide.1,drive=guest-tools",
+            "-drive", f"if=none,id=graphics,format=raw,readonly=on,file={GRAPHICS_ISO}",
+            "-device", "ide-cd,bus=ide.2,drive=graphics",
             "-drive", f"if=floppy,format=raw,file={seed}",
             "-device", "virtio-vga",
             "-spice", f"unix=on,addr={paths['spice']},gl=off,disable-ticketing=on",
@@ -233,17 +265,11 @@ def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
         if qemu_process.returncode != 0:
             raise RuntimeError(f"QEMU exited with status {qemu_process.returncode}")
 
-        marker = subprocess.run(
-            ["mtype", "-i", str(seed), "::/complete.txt"],
-            check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        if marker.returncode:
-            raise RuntimeError("Windows powered off without the guest completion marker")
-        InstallState(phase="installed", detail=marker.stdout.strip()).save(state_file)
+        InstallState(phase="installed", detail=installation_result(seed)).save(state_file)
         print("Windows installation completed and the guest marker was verified.", flush=True)
         return 0
-    except Exception:
-        InstallState(phase="install-failed", detail=f"See {paths['qemu_log']}").save(state_file)
+    except Exception as error:
+        InstallState(phase="install-failed", detail=str(error)).save(state_file)
         raise
     finally:
         stop_process(qemu_process)

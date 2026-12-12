@@ -1,0 +1,45 @@
+From: Neptune Patch Series <neptune@example.invalid>
+Date: Sat, 12 Dec 2026 19:00:00 +0000
+Subject: [PATCH] dxvk: import linear VKD3D render targets on NVIDIA
+
+DWM consumes the exported D3D12 swap chain through DXVK. Verify the
+plane layout when importing a native linear image without modifiers.
+
+---
+diff --git a/src/dxvk/dxvk_image.cpp b/src/dxvk/dxvk_image.cpp
+index c662ae32..59d80bd7 100644
+--- a/src/dxvk/dxvk_image.cpp
++++ b/src/dxvk/dxvk_image.cpp
+@@ -164,6 +164,14 @@ namespace dxvk {
+     m_dmabufUseModifiers = isDmabufShared()
+       && device->features().extImageDrmFormatModifier;
+ 
++    // VKD3D exports native linear images. NVIDIA's DRM modifier list
++    // excludes linear color attachments, even when plain linear images
++    // with the same usage are importable. Check the actual layout below.
++    if (m_dmabufUseModifiers && m_info.sharing.mode == DxvkSharedHandleMode::Import
++     && m_info.sharing.dmabufModifier == 0u
++     && device->adapter()->info().vendorId == uint32_t(DxvkGpuVendor::Nvidia))
++      m_dmabufUseModifiers = false;
++
+     // Determine whether the image is shareable before creating the resource
+     VkImageCreateInfo imageInfo = getImageCreateInfo(DxvkImageUsageInfo());
+     m_shared = canShareImage(device, imageInfo, m_info.sharing);
+@@ -434,6 +442,17 @@ namespace dxvk {
+       throw;
+     }
+ 
++    if (m_shared && isDmabufShared() && !m_dmabufUseModifiers
++     && m_info.sharing.mode == DxvkSharedHandleMode::Import) {
++      VkSubresourceLayout layout = { };
++      VkImageSubresource subresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 };
++      m_vkd->vkGetImageSubresourceLayout(m_vkd->device(),
++        allocation->getImageInfo().image, &subresource, &layout);
++      const auto& plane = m_info.sharing.dmabufPlanes[0];
++      if (layout.offset != plane.offset || layout.rowPitch != plane.rowPitch)
++        throw DxvkError("DxvkImage: linear dma-buf layout mismatch");
++    }
++
+     // Reject imports whose backing memory does not cover the image
+     if (m_shared && isDmabufShared()
+      && m_info.sharing.mode == DxvkSharedHandleMode::Import

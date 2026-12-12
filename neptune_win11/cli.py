@@ -8,12 +8,11 @@ import sys
 
 from .state import InstallState
 from .media import prepare_media
-from .vm import install_windows, shutdown_vm, start_vm
+from .vm import GRAPHICS_ISO, PREFIX, install_windows, shutdown_vm, start_vm
 
 
 STATE_ROOT = Path(os.environ.get("NEPTUNE_STATE_ROOT", "/var/lib/neptune"))
 STATE_FILE = STATE_ROOT / "state.json"
-PREFIX = Path("/opt/neptune")
 
 
 def run_checked(command: list[str], *, quiet: bool = False) -> str:
@@ -36,8 +35,11 @@ def doctor() -> int:
     checks = (
         ("KVM", Path("/dev/kvm").exists() and os.access("/dev/kvm", os.R_OK | os.W_OK)),
         ("QEMU", (PREFIX / "bin/qemu-system-x86_64").is_file()),
+        ("Guest graphics disc", GRAPHICS_ISO.is_file()),
         ("DXVK D3D11", (PREFIX / "lib/libdxvk_d3d11.so").is_file()),
         ("DXVK DXGI", (PREFIX / "lib/libdxvk_dxgi.so").is_file()),
+        ("VKD3D D3D12", (PREFIX / "lib/libvkd3d-proton-d3d12.so").is_file()),
+        ("VKD3D core", (PREFIX / "lib/libvkd3d-proton-d3d12core.so").is_file()),
         ("virglrenderer", (PREFIX / "lib/libvirglrenderer.so").is_file()),
     )
     for name, passed in checks:

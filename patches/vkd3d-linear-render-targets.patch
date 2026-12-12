@@ -1,0 +1,98 @@
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index 4b180e5..94cc1bb 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -159,6 +159,7 @@ static const struct vkd3d_optional_extension_info optional_device_extensions[] =
+     VK_EXTENSION(NV_SHADER_SUBGROUP_PARTITIONED, NV_shader_subgroup_partitioned),
+     VK_EXTENSION(NV_MEMORY_DECOMPRESSION, NV_memory_decompression),
+     VK_EXTENSION_VERSION(NV_LOW_LATENCY_2, NV_low_latency2, 2),
++    VK_EXTENSION(NV_LINEAR_COLOR_ATTACHMENT, NV_linear_color_attachment),
+     VK_EXTENSION(NV_RAW_ACCESS_CHAINS, NV_raw_access_chains),
+     VK_EXTENSION(NV_COOPERATIVE_MATRIX_2, NV_cooperative_matrix2),
+     VK_EXTENSION_DISABLE_COND(NV_RAY_TRACING_INVOCATION_REORDER, NV_ray_tracing_invocation_reorder, VKD3D_CONFIG_FLAG_STATIC(NO_DXR)),
+@@ -2504,6 +2505,14 @@ static void vkd3d_physical_device_info_init(struct vkd3d_physical_device_info *i
+         vk_prepend_struct(&info->features2, &info->swapchain_maintenance1_features);
+     }
+ 
++    /* Neptune exports linear DMA-BUF render targets. NVIDIA exposes linear
++     * color attachment support separately from optimal tiling. */
++    if (vulkan_info->NV_linear_color_attachment)
++    {
++        info->linear_color_attachment_nv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINEAR_COLOR_ATTACHMENT_FEATURES_NV;
++        vk_prepend_struct(&info->features2, &info->linear_color_attachment_nv);
++    }
++
+     if (vulkan_info->NV_raw_access_chains)
+     {
+         info->raw_access_chains_nv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAW_ACCESS_CHAINS_FEATURES_NV;
+diff --git a/libs/vkd3d/resource.c b/libs/vkd3d/resource.c
+index 4e95f0d..039e8db 100644
+--- a/libs/vkd3d/resource.c
++++ b/libs/vkd3d/resource.c
+@@ -925,7 +925,14 @@ static HRESULT vkd3d_get_image_create_info(struct d3d12_device *device,
+     /* Linear-forced dmabuf export (VKD3D_HEAP_FLAG_EXPORT_LINEAR_DMABUF):
+      * the exported image must have no tiling ambiguity (DRM_FORMAT_MOD_LINEAR). */
+     if (resource && (resource->flags & VKD3D_RESOURCE_LINEAR_DMABUF_EXPORT))
++    {
+         image_info->tiling = VK_IMAGE_TILING_LINEAR;
++        /* NVIDIA 620 rejects maintenance11 descriptor aliasing on linear
++         * images (VK_ERROR_FORMAT_NOT_SUPPORTED). Use the existing array
++         * view workaround for these exports, keeping optimal images intact. */
++        if (device->device_info.properties2.properties.vendorID == VKD3D_VENDOR_ID_NVIDIA)
++            image_info->flags &= ~VK_IMAGE_CREATE_ALIAS_SINGLE_LAYER_DESCRIPTOR_BIT_KHR;
++    }
+ #endif
+ 
+     if (resource && (resource->flags & VKD3D_RESOURCE_COMMITTED) &&
+@@ -7040,9 +7047,11 @@ static void vkd3d_create_buffer_srv(vkd3d_cpu_descriptor_va_t desc_va,
+         VK_CALL(vkUpdateDescriptorSets(device->vk_device, vk_write_count, vk_write, 0, NULL));
+ }
+ 
+-static void vkd3d_texture_view_desc_fixup(struct d3d12_device *device, struct vkd3d_texture_view_desc *desc)
++static void vkd3d_texture_view_desc_fixup(struct d3d12_device *device,
++        const struct d3d12_resource *resource, struct vkd3d_texture_view_desc *desc)
+ {
+-    if (!device->device_info.maintenance_11_features.maintenance11 &&
++    if ((!device->device_info.maintenance_11_features.maintenance11 ||
++            (resource->flags & VKD3D_RESOURCE_LINEAR_DMABUF_EXPORT)) &&
+         device->device_info.properties2.properties.vendorID == VKD3D_VENDOR_ID_NVIDIA)
+     {
+         /* Fixed in maintenance11. */
+@@ -7137,7 +7146,7 @@ static bool vkd3d_setup_texture_uav_view(struct d3d12_device *device,
+         }
+     }
+ 
+-    vkd3d_texture_view_desc_fixup(device, texture);
++    vkd3d_texture_view_desc_fixup(device, resource, texture);
+     return true;
+ }
+ 
+@@ -7247,7 +7256,7 @@ static bool vkd3d_setup_texture_srv_view(struct d3d12_device *device,
+     if (texture->miplevel_count == VK_REMAINING_MIP_LEVELS)
+         texture->miplevel_count = resource->desc.MipLevels - texture->miplevel_idx;
+ 
+-    vkd3d_texture_view_desc_fixup(device, texture);
++    vkd3d_texture_view_desc_fixup(device, resource, texture);
+     return true;
+ }
+ 
+diff --git a/libs/vkd3d/vkd3d_private.h b/libs/vkd3d/vkd3d_private.h
+index 2d6880d..a8197cd 100644
+--- a/libs/vkd3d/vkd3d_private.h
++++ b/libs/vkd3d/vkd3d_private.h
+@@ -219,6 +219,7 @@ struct vkd3d_vulkan_info
+     bool NV_shader_subgroup_partitioned;
+     bool NV_memory_decompression;
+     bool NV_low_latency2;
++    bool NV_linear_color_attachment;
+     bool NV_raw_access_chains;
+     bool NV_cooperative_matrix2;
+     bool NV_ray_tracing_invocation_reorder;
+@@ -5351,6 +5352,7 @@ struct vkd3d_physical_device_info
+     VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR swapchain_maintenance1_features;
+     VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR shader_maximal_reconvergence_features;
+     VkPhysicalDeviceShaderQuadControlFeaturesKHR shader_quad_control_features;
++    VkPhysicalDeviceLinearColorAttachmentFeaturesNV linear_color_attachment_nv;
+     VkPhysicalDeviceRawAccessChainsFeaturesNV raw_access_chains_nv;
+     VkPhysicalDeviceAddressBindingReportFeaturesEXT address_binding_report_features;
+     VkPhysicalDeviceImageAlignmentControlFeaturesMESA image_alignment_control_features;

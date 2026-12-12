@@ -21,17 +21,18 @@
 - Verified scope: AMD and NVIDIA hosts under Wayland. Host X11, additional
   resolutions, and viewer reconnection remain untested.
 
-## Check a guest after an update in an isolated viewer
+## Check a clean or updated guest in an isolated viewer
 
-Verified 2026-12-12 with Windows 11 Pro 26H2, remote-viewer 11.0 and an
-RTX 3070. This test used a private 1600×1000 Xvfb display at default scaling
-with its X socket and authorization file mounted into the container. The
-normal launcher uses Wayland. This test did not exercise host X11 forwarding.
+Verified 2026-12-12 with private Xvfb displays at default scaling.
+The clean Windows 11 Pro 25H2 install used a 1920×1200 display.
+The updated Windows 11 Pro 26H2 guest used a 1600×1000 display with
+remote-viewer 11.0. Both used a private X socket and authorization file
+mounted into the container. The normal launcher uses Wayland.
 
-1. From a running guest, locate the visible SPICE window by its
-   `neptune-win11` title prefix. Capture the private viewer display. After a
-   reboot, wait for the Windows lock screen, then press Enter and check the
-   account and password prompt before signing in.
+1. Locate the visible SPICE window by its `neptune-win11` title prefix.
+   The clean guest signed in automatically on its first accelerated boot.
+   If the lock screen appears, press Enter and verify the account and
+   password prompt before signing in.
 2. Wait for the desktop and taskbar. Press Win+R and verify that Run is open
    with the Open field focused. The test checked the build with `ver` in a guest batch file.
    For removable media, use `powershell -NoExit Get-Volume` and identify

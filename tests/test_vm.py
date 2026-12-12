@@ -1,7 +1,9 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from neptune_win11 import vm
 from neptune_win11.media import GUEST_TOOLS_ISO
 from neptune_win11.state import InstallState
 from neptune_win11.vm import format_elapsed, install_windows
@@ -28,6 +30,40 @@ class InstallMediaTest(unittest.TestCase):
                         install_windows(iso, root, state)
                     self.assertFalse((root / "vm").exists())
                     self.assertEqual(InstallState.load(state).phase, "media-ready")
+
+
+class SeedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.seed = Path("unattend.img")
+        templates = Path(__file__).resolve().parents[1] / "unattended"
+        self.files = {"setup.ps1": (templates / "setup.ps1").read_bytes()}
+        self.enterContext(patch.object(vm, "TEMPLATE_ROOT", templates))
+        self.enterContext(patch.object(vm, "read_seed_file", lambda seed, name: self.files.get(name)))
+
+    def test_requires_current_setup_script(self) -> None:
+        vm.validate_seed(self.seed)
+        self.files["setup.ps1"] = b"older setup"
+        with self.assertRaisesRegex(ValueError, "Run prepare again"):
+            vm.validate_seed(self.seed)
+
+    def test_requires_unused_seed(self) -> None:
+        for marker in ("complete.txt", "failed.txt"):
+            with self.subTest(marker=marker), patch.dict(self.files, {marker: b""}):
+                with self.assertRaisesRegex(ValueError, "used unattended media"):
+                    vm.validate_seed(self.seed)
+
+    def test_requires_completion_and_surfaces_guest_failure(self) -> None:
+        for value in (None, b"", b"incomplete"):
+            with self.subTest(value=value):
+                if value is not None:
+                    self.files["complete.txt"] = value
+                with self.assertRaisesRegex(RuntimeError, "completion marker"):
+                    vm.installation_result(self.seed)
+        self.files["complete.txt"] = b"Completed: today\r\n"
+        self.assertEqual(vm.installation_result(self.seed), "Completed: today")
+        self.files["failed.txt"] = "missing graphics disc".encode("utf-8-sig")
+        with self.assertRaisesRegex(RuntimeError, "setup failed: missing graphics disc"):
+            vm.installation_result(self.seed)
 
 
 class VmProgressTest(unittest.TestCase):

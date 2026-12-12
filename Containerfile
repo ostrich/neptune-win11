@@ -1,4 +1,4 @@
-FROM docker.io/library/archlinux:base AS builder
+FROM docker.io/library/archlinux:base AS build-base
 
 RUN pacman -Syu --noconfirm --needed \
       base-devel \
@@ -49,6 +49,7 @@ RUN pacman -Syu --noconfirm --needed \
       zstd \
     && pacman -Scc --noconfirm
 
+FROM build-base AS builder
 ARG DXVK_REV=389d26b360b0080f4ffe816779960745434aef6a
 COPY patches/dxvk /patches/dxvk
 RUN git clone --filter=blob:none https://github.com/osy/dxvk.git /src/dxvk \
@@ -115,6 +116,38 @@ RUN git clone --filter=blob:none https://github.com/utmapp/qemu.git /src/qemu \
     && make -j"$(nproc)" \
     && make install
 
+# Neptune probes the D3D12 loader once when QEMU starts. Build both the
+# loader and its dynamically loaded core with the same native ABI as DXVK.
+FROM build-base AS vkd3d
+ARG VKD3D_REV=a8b7cd423d85ff2759a395fd12aae9f0bf123dcc
+# Only Wine's standalone IDL compiler is needed.
+RUN mkdir /tmp/widl \
+    && pacman -Sywdd --noconfirm --cachedir /tmp/widl wine \
+    && bsdtar -C / -xf /tmp/widl/wine-*.pkg.tar.zst usr/bin/widl \
+    && rm -r /tmp/widl \
+    && git init /src/vkd3d \
+    && git -C /src/vkd3d fetch --depth=1 https://github.com/osy/vkd3d-proton.git "$VKD3D_REV" \
+    && git -C /src/vkd3d checkout --detach FETCH_HEAD \
+    && git -C /src/vkd3d submodule update --init --recursive --depth=1
+COPY patches/vkd3d-linear-render-targets.patch /patches/
+RUN git -C /src/vkd3d apply /patches/vkd3d-linear-render-targets.patch \
+    && meson setup /build/vkd3d /src/vkd3d --buildtype=release --prefix=/opt/neptune --libdir=lib \
+    && meson compile -j 10 -C /build/vkd3d \
+    && meson install -C /build/vkd3d
+
+FROM build-base AS guest-graphics
+ARG MESA_REV=68b837cda82b83e4778f60dc40b471b0545ea9c3
+ARG KIT_VERSION=10.0.26100.6584
+RUN pacman -Syu --noconfirm --needed mingw-w64-gcc python-mako python-packaging python-ply python-yaml libisoburn \
+    && mkdir -p /build/guest \
+    && git init /src/mesa \
+    && git -C /src/mesa fetch --depth=1 https://github.com/utmapp/mesa.git "$MESA_REV" \
+    && git -C /src/mesa checkout --detach FETCH_HEAD
+COPY patches/mesa-venus-mingw.patch /patches/
+COPY tools/venus/build.sh /build/guest/
+RUN git -C /src/mesa apply /patches/mesa-venus-mingw.patch \
+    && bash /build/guest/build.sh
+
 FROM docker.io/library/archlinux:base AS runtime
 
 RUN pacman -Syu --noconfirm --needed \
@@ -155,6 +188,8 @@ RUN pacman -Syu --noconfirm --needed \
     && pacman -Scc --noconfirm
 
 COPY --from=builder /opt/neptune /opt/neptune
+COPY --from=vkd3d /opt/neptune/lib/libvkd3d-proton-d3d12*.so /opt/neptune/lib/
+COPY --from=guest-graphics /build/guest/graphics.iso /opt/neptune/graphics.iso
 COPY neptune_win11 /opt/neptune/app/neptune_win11
 COPY unattended /opt/neptune/app/unattended
 

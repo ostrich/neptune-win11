@@ -1,0 +1,51 @@
+diff --git a/src/virtio/virtio-gpu/wddm_hw.h b/src/virtio/virtio-gpu/wddm_hw.h
+index e2da5c4..038d1a0 100644
+--- a/src/virtio/virtio-gpu/wddm_hw.h
++++ b/src/virtio/virtio-gpu/wddm_hw.h
+@@ -45,12 +45,12 @@ typedef ULONGLONG VIOGPU_UM_PTR;    // user-mode VA, zero-extended
+ typedef ULONGLONG VIOGPU_UM_HANDLE; // user-mode HANDLE, zero-extended
+ 
+ // Pack (user mode).
+-static __inline VIOGPU_UM_PTR VioGpuUmPtr(const void *p)
++static inline VIOGPU_UM_PTR VioGpuUmPtr(const void *p)
+ {
+     return (VIOGPU_UM_PTR)(ULONG_PTR)p;
+ }
+ 
+-static __inline VIOGPU_UM_HANDLE VioGpuUmHandle(HANDLE h)
++static inline VIOGPU_UM_HANDLE VioGpuUmHandle(HANDLE h)
+ {
+     return (VIOGPU_UM_HANDLE)(ULONG_PTR)h;
+ }
+@@ -60,7 +60,7 @@ static __inline VIOGPU_UM_HANDLE VioGpuUmHandle(HANDLE h)
+ // function would have to return.
+ #define VIOGPU_UM_PTR_AS(type, v) ((type)(ULONG_PTR)(v))
+ 
+-static __inline HANDLE VioGpuUmHandleValue(VIOGPU_UM_HANDLE v)
++static inline HANDLE VioGpuUmHandleValue(VIOGPU_UM_HANDLE v)
+ {
+     return (HANDLE)(ULONG_PTR)v;
+ }
+@@ -482,7 +482,7 @@ typedef struct _VIOGPU_CREATE_ALLOCATION_EXCHANGE_EX
+ // blob_id) is unique among live shared textures -- the pending blob is
+ // staged per transport context under a per-context-monotonic blob_id.
+ // Bit 62 namespaces these away from KMD-minted EX cookies (bit 63).
+-static __inline ULONGLONG VioGpuSharedTexCookie(ULONG create_ctx_id, ULONGLONG blob_id)
++static inline ULONGLONG VioGpuSharedTexCookie(ULONG create_ctx_id, ULONGLONG blob_id)
+ {
+     return (1ULL << 62) | ((ULONGLONG)create_ctx_id << 44) | (blob_id & ((1ULL << 44) - 1));
+ }
+diff --git a/src/virtio/vulkan/vn_common.h b/src/virtio/vulkan/vn_common.h
+index 7566a9f..6af5235 100644
+--- a/src/virtio/vulkan/vn_common.h
++++ b/src/virtio/vulkan/vn_common.h
+@@ -50,7 +50,9 @@
+ 
+ #if DETECT_OS_WINDOWS
+ #include <processthreadsapi.h>
++#ifndef __MINGW32__
+ typedef int pid_t;
++#endif
+ #else
+ #include <sys/syscall.h>
+ 
