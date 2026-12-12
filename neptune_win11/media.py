@@ -12,11 +12,9 @@ import xml.etree.ElementTree as ElementTree
 from .state import InstallState
 
 
-GUEST_TOOLS_URL = (
-    "https://github.com/utmapp/qemu/releases/download/v10.0.12-utm/"
-    "utm-guest-tools-0.1.273.iso"
-)
-GUEST_TOOLS_SHA256 = "7d2c0343e92358ad5e65078b08ec1dad873eb91b3c154aef60531bf6c2f04601"
+GUEST_TOOLS_ISO = "utm-guest-tools-0.1.274.iso"
+GUEST_TOOLS_URL = f"https://github.com/utmapp/qemu/releases/download/v10.0.12-utm/{GUEST_TOOLS_ISO}"
+GUEST_TOOLS_SHA256 = "ab6add47a4ed992f5920f14e96f68d60566e6f731e2cf816c3d38ab2b78f407a"
 PRODUCT_KEY = "W269N-WFGWX-YVC9B-4J6C9-T83GX"
 DEFAULT_USERNAME = "neptune"
 DEFAULT_PASSWORD = "password"
@@ -134,7 +132,7 @@ def prepare_media(iso: Path, state_root: Path, state_file: Path) -> int:
 
     seed = media / "unattend.img"
     create_seed(seed, render_unattend(index, DEFAULT_PASSWORD))
-    download_guest_tools(media / "utm-guest-tools-0.1.273.iso")
+    download_guest_tools(media / GUEST_TOOLS_ISO)
     InstallState(phase="media-ready", detail=f"Windows 11 Pro index {index}").save(state_file)
     print(f"Unattended media: {seed}")
     return 0

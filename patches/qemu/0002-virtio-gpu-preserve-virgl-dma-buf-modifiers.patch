@@ -1,7 +1,7 @@
-From d7f14abae4f81a331ca1ea9b7a8ea50d1ea4a65b Mon Sep 17 00:00:00 2001
+From 7e75378c5f556c976396cb09ae6c00bb0af9e3ff Mon Sep 17 00:00:00 2001
 From: Neptune Patch Series <neptune@example.invalid>
 Date: Fri, 25 Sep 2026 16:15:17 +0000
-Subject: [PATCH 3/3] virtio-gpu: preserve virgl dma-buf modifiers
+Subject: [PATCH 2/2] virtio-gpu: preserve virgl dma-buf modifiers
 
 ---
  hw/display/virtio-gpu-udmabuf.c |  4 ++--
@@ -10,7 +10,7 @@ Subject: [PATCH 3/3] virtio-gpu: preserve virgl dma-buf modifiers
  3 files changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/hw/display/virtio-gpu-udmabuf.c b/hw/display/virtio-gpu-udmabuf.c
-index b4724da532..1201b74193 100644
+index b4724da..1201b74 100644
 --- a/hw/display/virtio-gpu-udmabuf.c
 +++ b/hw/display/virtio-gpu-udmabuf.c
 @@ -186,7 +186,8 @@ static VGPUDMABuf
@@ -29,10 +29,10 @@ index b4724da532..1201b74193 100644
  }
 -
 diff --git a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
-index 2592fb4e77..329ea860e8 100644
+index 964ea43..c53261b 100644
 --- a/hw/display/virtio-gpu-virgl.c
 +++ b/hw/display/virtio-gpu-virgl.c
-@@ -905,6 +905,9 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
+@@ -943,6 +943,9 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
      g_autofree struct virtio_gpu_virgl_resource *res = NULL;
      struct virtio_gpu_resource_create_blob cblob;
      struct virgl_renderer_resource_info info;
@@ -42,7 +42,7 @@ index 2592fb4e77..329ea860e8 100644
      int ret;
  
      if (!virtio_gpu_blob_enabled(g->parent_obj.conf)) {
-@@ -963,7 +966,13 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
+@@ -1008,7 +1011,13 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
          return;
      }
  
@@ -56,7 +56,7 @@ index 2592fb4e77..329ea860e8 100644
      if (ret) {
          qemu_log_mask(LOG_GUEST_ERROR,
                        "%s: resource does not have info %d: %s\n",
-@@ -975,6 +984,9 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
+@@ -1020,6 +1029,9 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
      }
  
      res->base.dmabuf_fd = info.fd;
@@ -67,7 +67,7 @@ index 2592fb4e77..329ea860e8 100644
      /* Now live, cleaned up in virtio_gpu_virgl_resource_unref */
      QTAILQ_INSERT_HEAD(&g->reslist, &res->base, next);
 diff --git a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
-index b103a5682d..7434c4f27e 100644
+index 75dfba4..3c01fbd 100644
 --- a/include/hw/virtio/virtio-gpu.h
 +++ b/include/hw/virtio/virtio-gpu.h
 @@ -58,6 +58,7 @@ struct virtio_gpu_simple_resource {
@@ -79,4 +79,5 @@ index b103a5682d..7434c4f27e 100644
  
      QTAILQ_ENTRY(virtio_gpu_simple_resource) next;
 -- 
-2.55.0
+2.56.1
+

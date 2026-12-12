@@ -1,9 +1,5 @@
 FROM docker.io/library/archlinux:base AS builder
 
-ARG DXVK_REV=404240fdacf47470b02c76d6e684639a95dc7387
-ARG VIRGLRENDERER_REV=111a6d89a466f35dad9ed5fd05623aa9edc1db6d
-ARG QEMU_REV=b795d6de88fc52cb6ff061e0e034be51d8e9c474
-
 RUN pacman -Syu --noconfirm --needed \
       base-devel \
       cmake \
@@ -53,8 +49,8 @@ RUN pacman -Syu --noconfirm --needed \
       zstd \
     && pacman -Scc --noconfirm
 
-COPY patches /patches
-
+ARG DXVK_REV=389d26b360b0080f4ffe816779960745434aef6a
+COPY patches/dxvk /patches/dxvk
 RUN git clone --filter=blob:none https://github.com/osy/dxvk.git /src/dxvk \
     && git -C /src/dxvk checkout "$DXVK_REV" \
     && git -C /src/dxvk submodule update --init --recursive \
@@ -76,6 +72,8 @@ RUN git clone --filter=blob:none https://github.com/osy/dxvk.git /src/dxvk \
     && meson compile -C /build/dxvk \
     && meson install -C /build/dxvk
 
+ARG VIRGLRENDERER_REV=dd0652b13e589c4c124ea79123a3adcd85173f4f
+COPY patches/virglrenderer /patches/virglrenderer
 RUN pacman -Syu --noconfirm --needed python-yaml \
     && git clone --filter=blob:none https://github.com/utmapp/virglrenderer.git /src/virglrenderer \
     && git -C /src/virglrenderer checkout "$VIRGLRENDERER_REV" \
@@ -95,6 +93,8 @@ RUN pacman -Syu --noconfirm --needed python-yaml \
     && meson compile -C /build/virglrenderer \
     && meson install -C /build/virglrenderer
 
+ARG QEMU_REV=8ab298bc52158e52bbaf91b7f91b75d46d7384c9
+COPY patches/qemu /patches/qemu
 RUN git clone --filter=blob:none https://github.com/utmapp/qemu.git /src/qemu \
     && git -C /src/qemu checkout "$QEMU_REV" \
     && git -C /src/qemu -c user.name='neptune-win11 build' \

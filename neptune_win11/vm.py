@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +9,7 @@ import socket
 import subprocess
 import time
 
+from .media import GUEST_TOOLS_ISO, GUEST_TOOLS_SHA256, sha256
 from .state import InstallState
 
 
@@ -25,14 +25,6 @@ def format_elapsed(seconds: float) -> str:
     hours, remainder = divmod(total, 3600)
     minutes, seconds = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
-
-
-def file_digest(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def wait_for_socket(path: Path, process: subprocess.Popen[bytes], timeout: float = 20) -> None:
@@ -150,10 +142,15 @@ def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
     iso = iso.resolve()
     media = state_root / "media"
     seed = media / "unattend.img"
-    guest_tools = media / "utm-guest-tools-0.1.273.iso"
-    for required in (iso, seed, guest_tools):
+    guest_tools = media / GUEST_TOOLS_ISO
+    for required in (iso, seed):
         if not required.is_file():
             raise ValueError(f"required installation media is missing: {required}")
+
+    if not guest_tools.is_file() or sha256(guest_tools) != GUEST_TOOLS_SHA256:
+        raise ValueError(
+            f"missing or invalid {GUEST_TOOLS_ISO}. Run prepare again with this image."
+        )
 
     paths = prepare_vm_files(state_root)
     state.phase = "installing"
@@ -210,7 +207,7 @@ def install_windows(iso: Path, state_root: Path, state_file: Path) -> int:
                     })
                     if "error" in capture:
                         raise RuntimeError(str(capture["error"]))
-                    digest = file_digest(paths["screenshot"])
+                    digest = sha256(paths["screenshot"])
                     if previous_digest is None:
                         display = "display captured"
                     elif digest != previous_digest:

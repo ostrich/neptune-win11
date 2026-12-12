@@ -1,6 +1,33 @@
+from pathlib import Path
+import tempfile
 import unittest
 
-from neptune_win11.vm import format_elapsed
+from neptune_win11.media import GUEST_TOOLS_ISO
+from neptune_win11.state import InstallState
+from neptune_win11.vm import format_elapsed, install_windows
+
+
+class InstallMediaTest(unittest.TestCase):
+    def test_rejects_stale_guest_tools_before_creating_vm(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state.json"
+            InstallState(phase="media-ready").save(state)
+            iso = root / "windows.iso"
+            iso.touch()
+            media = root / "media"
+            media.mkdir()
+            (media / "unattend.img").touch()
+            old = media / "utm-guest-tools-0.1.273.iso"
+            old.write_bytes(b"old driver")
+            for renamed in (False, True):
+                with self.subTest(renamed=renamed):
+                    if renamed:
+                        old.rename(media / GUEST_TOOLS_ISO)
+                    with self.assertRaisesRegex(ValueError, "Run prepare again"):
+                        install_windows(iso, root, state)
+                    self.assertFalse((root / "vm").exists())
+                    self.assertEqual(InstallState.load(state).phase, "media-ready")
 
 
 class VmProgressTest(unittest.TestCase):

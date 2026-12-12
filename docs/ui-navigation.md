@@ -18,5 +18,26 @@
   reconnection is not implemented yet.
 - Shutdown: run `./neptune-win11 stop`. The launcher requests an ACPI shutdown
   and waits for the guest and container to exit.
-- Verified scope: AMD and NVIDIA hosts under Wayland. X11, additional
+- Verified scope: AMD and NVIDIA hosts under Wayland. Host X11, additional
   resolutions, and viewer reconnection remain untested.
+
+## Check a guest after an update in an isolated viewer
+
+Verified 2026-12-12 with Windows 11 Pro 26H2, remote-viewer 11.0 and an
+RTX 3070. This test used a private 1600×1000 Xvfb display at default scaling
+with its X socket and authorization file mounted into the container. The
+normal launcher uses Wayland. This test did not exercise host X11 forwarding.
+
+1. From a running guest, locate the visible SPICE window by its
+   `neptune-win11` title prefix. Capture the private viewer display. After a
+   reboot, wait for the Windows lock screen, then press Enter and check the
+   account and password prompt before signing in.
+2. Wait for the desktop and taskbar. Press Win+R and verify that Run is open
+   with the Open field focused. The test checked the build with `ver` in a guest batch file.
+   For removable media, use `powershell -NoExit Get-Volume` and identify
+   the drive by label each time. A raw NTFS image without a partition table
+   did not receive a drive letter. A USB disk with an MBR and NTFS partition did.
+3. For automated input use QMP `send-key` on the selected VM's
+   `vm/qmp.sock` (`meta_l` + `r` for Run). Check the viewer after each
+   transition. If a dialog is unexpected, dismiss it and reacquire the
+   desktop before continuing. Close the command window with `exit`.

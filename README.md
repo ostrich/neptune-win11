@@ -30,10 +30,10 @@ setup and Linux SPICE/GBM fix.
 - NVIDIA Container Toolkit on NVIDIA hosts
 - A Windows 11 x86-64 ISO
 
-Need an ISO? The
-[Massgrave Windows 11 download page](https://massgrave.dev/windows_11_links)
-lists official Microsoft download links. An x64 consumer ISO is the simplest
-choice; the installer selects Windows 11 Pro from it.
+Download the [Windows 11 x64 multi-edition ISO](https://www.microsoft.com/en-us/software-download/windows11)
+from Microsoft. The installer selects Windows 11 Pro from it. The ISO you
+supply determines the initial Windows release. You can also find older
+releases on the [Massgrave Windows 11 download page](https://massgrave.dev/windows_11_links).
 
 Install the host packages for your distribution. A working GPU driver must
 already be installed.
@@ -83,6 +83,14 @@ The NVIDIA package requires
 The project does not invoke your host package manager or modify `/etc`.
 
 ## Install and run
+
+**Upgrading an existing VM:** This build uses Neptune wire protocol 2. Guests
+installed with UTM guest tools 0.1.273 use protocol 1 and need the 0.1.274
+graphics driver before accelerated startup with this image. Rebuilding the
+container leaves the installed Windows driver unchanged. Keep your old image
+and VM together until you upgrade the driver or create a separate VM using
+`NEPTUNE_IMAGE` and `NEPTUNE_STATE_DIR`. If you only prepared media with the
+old image, run `prepare` again before installing.
 
 Build the container and check that KVM and Vulkan work inside it:
 
@@ -154,9 +162,14 @@ reconnection is not currently implemented.
 
 | Component | Revision |
 | --- | --- |
-| DXVK | `404240fdacf47470b02c76d6e684639a95dc7387` |
-| virglrenderer | `111a6d89a466f35dad9ed5fd05623aa9edc1db6d` |
-| QEMU | `b795d6de88fc52cb6ff061e0e034be51d8e9c474` |
+| DXVK | `389d26b360b0080f4ffe816779960745434aef6a` |
+| virglrenderer | `dd0652b13e589c4c124ea79123a3adcd85173f4f` |
+| QEMU | `8ab298bc52158e52bbaf91b7f91b75d46d7384c9` |
+
+The virglrenderer pin comes from UTM's `macos-next` branch, which includes
+the Linux Neptune backend. DXVK and virglrenderer use the directx-native
+ABI. The matching [UTM guest tools 0.1.274 ISO](https://github.com/utmapp/qemu/releases/download/v10.0.12-utm/utm-guest-tools-0.1.274.iso)
+is verified against its SHA-256 digest during preparation.
 
 Viewer startup and recovery notes are in
 [`docs/ui-navigation.md`](docs/ui-navigation.md).

@@ -1,199 +1,181 @@
-From 14779b00489c53bb96347cb0b22dc9fe970c192d Mon Sep 17 00:00:00 2001
+From dbb6d1d5ba6c3b1baea3ce129bc9fcc7e1c1b986 Mon Sep 17 00:00:00 2001
 From: Neptune Patch Series <neptune@example.invalid>
-Date: Fri, 25 Sep 2026 16:15:03 +0000
+Date: Sat, 12 Dec 2026 12:10:21 -0500
 Subject: [PATCH 3/3] neptune: preserve dma-buf modifiers across process
  workers
 
 ---
- server/render_context.c    |  4 +++-
+ server/render_context.c    |  1 +
  server/render_protocol.h   |  1 +
  server/render_state.c      |  4 +++-
  server/render_state.h      |  1 +
- src/neptune/npt_context.c  |  5 ++++-
- src/neptune/npt_context.h  |  4 +++-
- src/neptune/npt_renderer.c |  4 +++-
- src/neptune/npt_renderer.h |  3 ++-
+ src/neptune/npt_context.c  |  3 +++
+ src/neptune/npt_context.h  |  2 ++
+ src/neptune/npt_renderer.c |  2 ++
+ src/neptune/npt_renderer.h |  1 +
  src/neptune/npt_shared.c   |  2 +-
  src/proxy/proxy_context.c  |  1 +
- src/virgl_context.h        |  3 +++
+ src/virgl_context.h        |  1 +
  src/virgl_resource.h       |  1 +
- src/virglrenderer.c        | 10 ++++++++++
- 13 files changed, 36 insertions(+), 7 deletions(-)
+ src/virglrenderer.c        | 12 +++++++++++-
+ 13 files changed, 29 insertions(+), 3 deletions(-)
 
 diff --git a/server/render_context.c b/server/render_context.c
-index cc04ba18..a2ad8dbe 100644
+index 91f187c..b20341b 100644
 --- a/server/render_context.c
 +++ b/server/render_context.c
-@@ -139,7 +139,9 @@ render_context_dispatch_create_resource(struct render_context *ctx,
-    int res_fd;
+@@ -203,6 +203,7 @@ render_context_dispatch_create_resource(struct render_context *ctx,
     bool ok = render_state_create_resource(ctx->ctx_id, req->res_id, req->blob_id,
                                            req->blob_size, req->blob_flags, &reply.fd_type,
--                                          &res_fd, &reply.map_info, &reply.vulkan_info);
-+                                          &res_fd, &reply.map_info,
+                                           &res_fd, &reply.map_info, &reply.vulkan_info,
 +                                          &reply.drm_format_modifier,
-+                                          &reply.vulkan_info);
+                                           &reply.export_format);
     if (!ok)
        return render_socket_send_reply(&ctx->socket, &reply, sizeof(reply));
- 
 diff --git a/server/render_protocol.h b/server/render_protocol.h
-index 8f3abd12..bde596ee 100644
+index c3bd2d0..d5e4ce6 100644
 --- a/server/render_protocol.h
 +++ b/server/render_protocol.h
-@@ -152,6 +152,7 @@ struct render_context_op_create_resource_request {
- struct render_context_op_create_resource_reply {
-    enum virgl_resource_fd_type fd_type;
-    uint32_t map_info; /* VIRGL_RENDERER_MAP_* */
+@@ -160,6 +160,7 @@ struct render_context_op_create_resource_reply {
+     * to it as a bare fd, and the guest's own idea of the format is a
+     * depth/bpp guess with no channel order in it. */
+    uint32_t export_format;
 +   uint64_t drm_format_modifier;
-    /* vulkan_info is set if the fd_type is VIRGL_RESOURCE_FD_OPAQUE */
-    struct virgl_resource_vulkan_info vulkan_info;
     /* followed by 1 fd if not VIRGL_RESOURCE_FD_INVALID */
+ };
+ 
 diff --git a/server/render_state.c b/server/render_state.c
-index 9157d4f7..bb4c8175 100644
+index f0f5487..b591317 100644
 --- a/server/render_state.c
 +++ b/server/render_state.c
-@@ -360,6 +360,7 @@ render_state_create_resource(uint32_t ctx_id,
-                              enum virgl_resource_fd_type *out_fd_type,
+@@ -364,6 +364,7 @@ render_state_create_resource(uint32_t ctx_id,
                               int *out_res_fd,
                               uint32_t *out_map_info,
+                              struct virgl_resource_vulkan_info *out_vulkan_info,
 +                             uint64_t *out_drm_format_modifier,
-                              struct virgl_resource_vulkan_info *out_vulkan_info)
+                              uint32_t *out_export_format)
  {
     struct render_context *ctx = render_state_lookup_context(ctx_id);
-@@ -370,6 +371,7 @@ render_state_create_resource(uint32_t ctx_id,
-    switch (ctx->backend) {
- #ifdef ENABLE_VENUS
-    case RENDER_BACKEND_VENUS:
-+      *out_drm_format_modifier = 0;
-       return vkr_renderer_create_resource(ctx_id, res_id, blob_id, blob_size, blob_flags,
-                                           out_fd_type, out_res_fd, out_map_info,
-                                           out_vulkan_info);
-@@ -378,7 +380,7 @@ render_state_create_resource(uint32_t ctx_id,
+@@ -382,7 +383,8 @@ render_state_create_resource(uint32_t ctx_id,
     case RENDER_BACKEND_NEPTUNE:
        return npt_renderer_create_resource(ctx_id, res_id, blob_id, blob_size,
                                            blob_flags, out_fd_type, out_res_fd,
--                                          out_map_info);
-+                                          out_map_info, out_drm_format_modifier);
+-                                          out_map_info, out_export_format);
++                                          out_map_info, out_drm_format_modifier,
++                                          out_export_format);
  #endif
     default:
        return false;
 diff --git a/server/render_state.h b/server/render_state.h
-index 98de2722..3cc11510 100644
+index bc562b8..7b28c4a 100644
 --- a/server/render_state.h
 +++ b/server/render_state.h
-@@ -41,6 +41,7 @@ render_state_create_resource(uint32_t ctx_id,
-                              enum virgl_resource_fd_type *out_fd_type,
+@@ -42,6 +42,7 @@ render_state_create_resource(uint32_t ctx_id,
                               int *out_res_fd,
                               uint32_t *out_map_info,
+                              struct virgl_resource_vulkan_info *out_vulkan_info,
 +                             uint64_t *out_drm_format_modifier,
-                              struct virgl_resource_vulkan_info *out_vulkan_info);
+                              uint32_t *out_export_format);
  
  bool
 diff --git a/src/neptune/npt_context.c b/src/neptune/npt_context.c
-index 31c2b8a3..179d7b41 100644
+index 3b4862b..563ff33 100644
 --- a/src/neptune/npt_context.c
 +++ b/src/neptune/npt_context.c
-@@ -944,6 +944,7 @@ npt_context_create_resource(struct npt_context *ctx,
-          .type = pb->fd_type,
+@@ -1837,6 +1837,7 @@ npt_context_create_resource(struct npt_context *ctx,
           .u.fd = pb->fd,
           .map_info = 0,
+          .export_format = pb->virgl_format,
 +         .drm_format_modifier = pb->drm_format_modifier,
        };
        free(pb);
  
-@@ -956,7 +957,8 @@ npt_context_register_pending_blob(struct npt_context *ctx,
-                                   uint64_t blob_id,
+@@ -1850,6 +1851,7 @@ npt_context_register_pending_blob(struct npt_context *ctx,
                                    enum virgl_resource_fd_type fd_type,
                                    int fd,
--                                  uint64_t size)
-+                                  uint64_t size,
-+                                  uint64_t drm_format_modifier)
+                                   uint64_t size,
++                                  uint64_t drm_format_modifier,
+                                   uint32_t virgl_format)
  {
     struct npt_pending_blob *pb = calloc(1, sizeof(*pb));
-    if (!pb)
-@@ -966,6 +968,7 @@ npt_context_register_pending_blob(struct npt_context *ctx,
-    pb->fd_type = fd_type;
+@@ -1861,6 +1863,7 @@ npt_context_register_pending_blob(struct npt_context *ctx,
     pb->fd = fd;
     pb->size = size;
+    pb->virgl_format = virgl_format;
 +   pb->drm_format_modifier = drm_format_modifier;
  
     mtx_lock(&ctx->pending_blob_mutex);
     _mesa_hash_table_insert(ctx->pending_blob_table, &pb->blob_id, pb);
 diff --git a/src/neptune/npt_context.h b/src/neptune/npt_context.h
-index 5096a996..e13c4ddc 100644
+index 86b0f00..ded08b8 100644
 --- a/src/neptune/npt_context.h
 +++ b/src/neptune/npt_context.h
-@@ -24,6 +24,7 @@ struct npt_pending_blob {
-    enum virgl_resource_fd_type fd_type;
-    int fd;
-    uint64_t size;
+@@ -34,6 +34,7 @@ struct npt_pending_blob {
+    /* enum virgl_formats the exporting context created the texture with,
+     * or 0 if unknown.  See virgl_resource::export_format. */
+    uint32_t virgl_format;
 +   uint64_t drm_format_modifier;
  };
  
  /* Sync Map/Unmap bookkeeping.  Keyed by (resource_id, subresource):
-@@ -232,7 +233,8 @@ npt_context_register_pending_blob(struct npt_context *ctx,
-                                   uint64_t blob_id,
+@@ -341,6 +342,7 @@ npt_context_register_pending_blob(struct npt_context *ctx,
                                    enum virgl_resource_fd_type fd_type,
                                    int fd,
--                                  uint64_t size);
-+                                  uint64_t size,
-+                                  uint64_t drm_format_modifier);
+                                   uint64_t size,
++                                  uint64_t drm_format_modifier,
+                                   uint32_t virgl_format);
  
- /* Wake any wait_ring waiter on \p ring_id whose target seqno is
-  * reached.  Called after each dispatched command. */
+ struct npt_cmd_com_release_wait;
 diff --git a/src/neptune/npt_renderer.c b/src/neptune/npt_renderer.c
-index a44c51a5..71fef17e 100644
+index 5b29623..7cc769f 100644
 --- a/src/neptune/npt_renderer.c
 +++ b/src/neptune/npt_renderer.c
-@@ -180,7 +180,8 @@ npt_renderer_create_resource(uint32_t ctx_id,
-                              uint32_t blob_flags,
+@@ -306,6 +306,7 @@ npt_renderer_create_resource(uint32_t ctx_id,
                               enum virgl_resource_fd_type *out_fd_type,
                               int *out_res_fd,
--                             uint32_t *out_map_info)
-+                             uint32_t *out_map_info,
-+                             uint64_t *out_drm_format_modifier)
+                              uint32_t *out_map_info,
++                             uint64_t *out_drm_format_modifier,
+                              uint32_t *out_export_format)
  {
     struct npt_context *ctx = npt_renderer_lookup_context(ctx_id);
-    if (!ctx)
-@@ -193,6 +194,7 @@ npt_renderer_create_resource(uint32_t ctx_id,
-    *out_fd_type = blob.type;
+@@ -320,6 +321,7 @@ npt_renderer_create_resource(uint32_t ctx_id,
     *out_res_fd = blob.u.fd;
     *out_map_info = blob.map_info;
+    *out_export_format = blob.export_format;
 +   *out_drm_format_modifier = blob.drm_format_modifier;
  
     return true;
  }
 diff --git a/src/neptune/npt_renderer.h b/src/neptune/npt_renderer.h
-index ba275d97..31f282aa 100644
+index 4f4f570..2afcdc2 100644
 --- a/src/neptune/npt_renderer.h
 +++ b/src/neptune/npt_renderer.h
-@@ -70,7 +70,8 @@ npt_renderer_create_resource(uint32_t ctx_id,
-                              uint32_t blob_flags,
+@@ -71,6 +71,7 @@ npt_renderer_create_resource(uint32_t ctx_id,
                               enum virgl_resource_fd_type *out_fd_type,
                               int *out_res_fd,
--                             uint32_t *out_map_info);
-+                             uint32_t *out_map_info,
-+                             uint64_t *out_drm_format_modifier);
+                              uint32_t *out_map_info,
++                             uint64_t *out_drm_format_modifier,
+                              uint32_t *out_export_format);
  
  bool
- npt_renderer_import_resource(uint32_t ctx_id,
 diff --git a/src/neptune/npt_shared.c b/src/neptune/npt_shared.c
-index b90a224c..a03b58b9 100644
+index d185cb3..8a40b3a 100644
 --- a/src/neptune/npt_shared.c
 +++ b/src/neptune/npt_shared.c
-@@ -181,7 +181,7 @@ npt_shared_export_blob(struct npt_context *ctx, uint64_t texture_id,
+@@ -153,7 +153,7 @@ npt_shared_export_handle(struct npt_context *ctx, uint64_t blob_id,
     }
     if (!npt_context_register_pending_blob(ctx, blob_id,
                                            NPT_SHARED_FD_TYPE, fd,
--                                          export_size)) {
-+                                          export_size, info.modifier)) {
+-                                          export_size,
++                                          export_size, info.modifier,
+                                           export_virgl_format)) {
        close(fd);
        return NPT_E_FAIL;
-    }
 diff --git a/src/proxy/proxy_context.c b/src/proxy/proxy_context.c
-index eef67b57..ef0383a0 100644
+index 11e2187..018479c 100644
 --- a/src/proxy/proxy_context.c
 +++ b/src/proxy/proxy_context.c
-@@ -429,6 +429,7 @@ proxy_context_get_blob(struct virgl_context *base,
+@@ -520,6 +520,7 @@ proxy_context_get_blob(struct virgl_context *base,
     blob->type = reply.fd_type;
     blob->u.fd = reply_fd;
     blob->map_info = reply.map_info;
@@ -202,21 +184,19 @@ index eef67b57..ef0383a0 100644
     if (reply.fd_type == VIRGL_RESOURCE_FD_OPAQUE)
        blob->vulkan_info = reply.vulkan_info;
 diff --git a/src/virgl_context.h b/src/virgl_context.h
-index 25bc1060..b98678d0 100644
+index 97c4ea4..baf7432 100644
 --- a/src/virgl_context.h
 +++ b/src/virgl_context.h
-@@ -48,6 +48,9 @@ struct virgl_context_blob {
- 
-    uint32_t map_info;
- 
-+   /* Layout of a dma-buf blob, when known to the renderer context. */
+@@ -51,6 +51,7 @@ struct virgl_context_blob {
+    /* enum virgl_formats the exporting context actually created this
+     * blob's texture with, or 0 if unknown.  See virgl_resource. */
+    uint32_t export_format;
 +   uint64_t drm_format_modifier;
-+
+ 
     struct virgl_resource_vulkan_info vulkan_info;
  };
- 
 diff --git a/src/virgl_resource.h b/src/virgl_resource.h
-index 8eb770e7..2a150264 100644
+index 2a68add..d702890 100644
 --- a/src/virgl_resource.h
 +++ b/src/virgl_resource.h
 @@ -98,6 +98,7 @@ struct virgl_resource {
@@ -228,7 +208,7 @@ index 8eb770e7..2a150264 100644
     uint64_t map_size;
     void *mapped;
 diff --git a/src/virglrenderer.c b/src/virglrenderer.c
-index b6b5bbb2..a6375240 100644
+index b2f1715..67c49d7 100644
 --- a/src/virglrenderer.c
 +++ b/src/virglrenderer.c
 @@ -567,6 +567,7 @@ int virgl_renderer_resource_get_info_ext(int res_handle,
@@ -254,7 +234,16 @@ index b6b5bbb2..a6375240 100644
     if (state.winsys_initialized) {
        return vrend_winsys_get_attrs_for_texture(info_ext->base.tex_id,
                                                  info_ext->base.virgl_format,
-@@ -1259,6 +1268,7 @@ int virgl_renderer_resource_create_blob(const struct virgl_renderer_resource_cre
+@@ -1184,7 +1193,7 @@ int virgl_renderer_resource_create_blob(const struct virgl_renderer_resource_cre
+    TRACE_FUNC();
+    struct virgl_resource *res;
+    struct virgl_context *ctx;
+-   struct virgl_context_blob blob;
++   struct virgl_context_blob blob = { 0 };
+    bool has_host_storage;
+    bool has_guest_storage;
+    int ret;
+@@ -1269,6 +1278,7 @@ int virgl_renderer_resource_create_blob(const struct virgl_renderer_resource_cre
     }
  
     res->map_info = blob.map_info;
@@ -263,4 +252,5 @@ index b6b5bbb2..a6375240 100644
  
     return 0;
 -- 
-2.55.0
+2.56.1
+
