@@ -196,6 +196,3 @@ The virglrenderer pin comes from UTM's `macos-next` branch, which includes
 the Linux Neptune backend. DXVK and virglrenderer use the directx-native
 ABI. The matching [UTM guest tools 0.1.274 ISO](https://github.com/utmapp/qemu/releases/download/v10.0.12-utm/utm-guest-tools-0.1.274.iso)
 is verified against its SHA-256 digest during preparation.
-
-Viewer startup and recovery notes are in
-[`docs/ui-navigation.md`](docs/ui-navigation.md).
