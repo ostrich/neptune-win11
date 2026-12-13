@@ -3,19 +3,18 @@
 `neptune-win11` creates a GPU-accelerated Windows 11 virtual machine on Linux
 without PCI GPU passthrough.
 
-Supply a Windows 11 x64 ISO containing Windows 11 Pro. The unattended
-installer sets up Windows and its graphics drivers. On the first boot with
-`./neptune-win11 start`, x64 applications can use **Direct3D 11, Direct3D 12,
-Vulkan and OpenGL** without copying DLLs into application folders or setting
-driver overrides.
+> [!NOTE]
+> **Current status · v0.2 · Experimental**
+>
+> - **Clean installs** set up Windows 11 Pro and its graphics drivers unattended from a Windows 11 x64 ISO.
+> - **Direct3D 11, Direct3D 12, Vulkan and OpenGL 4.6** passed [x64 graphics checks](#guest-graphics) on the first accelerated boot of Windows 11 Pro 25H2 on NVIDIA. No per-app setup was needed.
+> - **Desktop access** works on AMD and NVIDIA hosts under Wayland. The full clean-install graphics checks are still pending on AMD and Windows 11 26H2.
+>
+> [Install and run](#install-and-run) · [Upgrading from v0.1](#existing-vms) requires a guest driver update.
 
 The VM runs in a rootless Podman container. Its disk and settings persist
 in `~/.local/share/neptune-win11` by default. The build tools stay in the
 container build environment, and the guest drivers install inside Windows.
-
-Graphics support is experimental. The desktop has been tested on AMD and
-NVIDIA hosts under Wayland. See [Guest graphics](#guest-graphics) for the
-APIs tested on a clean install.
 
 Credit to the contributors behind [UTM QEMU](https://github.com/utmapp/qemu),
 [UTM virglrenderer](https://github.com/utmapp/virglrenderer),
