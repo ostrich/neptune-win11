@@ -39,8 +39,7 @@ from Microsoft. The installer selects Windows 11 Pro from it. The ISO you
 supply determines the initial Windows release. You can also find older
 releases on the [Massgrave Windows 11 download page](https://massgrave.dev/windows_11_links).
 
-With a working GPU driver installed, append the packages for your GPU to
-the command for your distribution. Use a package source with Podman 5 or newer.
+With a working GPU driver installed, use the following commands to install the prereqs.
 
 | Distribution | Install command | AMD | NVIDIA |
 | --- | --- | --- | --- |
